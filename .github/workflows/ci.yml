@@ -95,6 +95,15 @@ jobs:
             echo "Skipping deployment of an outdated commit."
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Validate production URL
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          case "${PRODUCTION_URL:-}" in
+            https://*) ;;
+            *) echo "Set PRODUCTION_URL to the public HTTPS site URL." >&2; exit 1 ;;
+          esac
       - uses: actions/download-artifact@v8
         if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
         with:
@@ -117,5 +126,23 @@ jobs:
           : "${FTP_USER:?Configure FTP_USER in production environment secrets}"
           : "${LFTP_PASSWORD:?Configure FTP_PASSWORD in production environment secrets}"
           lftp --env-password --user "$FTP_USER" -e \
-            'set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate yes; set cmd:fail-exit yes; mirror -R dist/ public_html/; quit' \
+            'set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate yes; set cmd:fail-exit yes; mirror -R dist/ ./; quit' \
             "$FTP_HOST"
+      - name: Verify the public site
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        env:
+          PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
+        run: |
+          set -eu
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsSL --max-time 30 -H 'Cache-Control: no-cache' \
+              "$PRODUCTION_URL" -o "$RUNNER_TEMP/live-index.html" \
+              && cmp -s dist/index.html "$RUNNER_TEMP/live-index.html"; then
+              echo "The public site is serving the deployed index."
+              exit 0
+            fi
+            echo "Public index does not match the deployed build (attempt $attempt/6)."
+            if [ "$attempt" -lt 6 ]; then sleep 10; fi
+          done
+          echo "The public site did not serve the deployed index." >&2
+          exit 1

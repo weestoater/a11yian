@@ -14,26 +14,26 @@ unless `VITE_BUILD_NUMBER` is set.
 
 ## One-time setup
 
-1. Confirm with the hosting provider that `ftp.a11yian.com` supports
-   **explicit FTPS** with a valid TLS certificate. The workflow requires
+1. Use `hawk.hostingseries.net` for **explicit FTPS**: it presents a valid TLS
+   certificate for that hostname. `ftp.a11yian.com` resolves to the same server
+   but its name is not covered by the certificate. The workflow requires
    encrypted control and data connections and will not fall back to plain FTP.
-   If the host supports only SFTP or uses a different endpoint, the workflow
-   must be adjusted before deployment.
-2. Confirm that `public_html/` is the site's directory **relative to the FTP
-   account's initial login directory**. If the account starts inside
-   `public_html`, or the provider specifies another path, update the `mirror`
-   destination in `.github/workflows/ci.yml` before deploying.
+2. The current FTP account starts in the live site's directory, so the workflow
+   uploads to `./` relative to the login directory. Although a `public_html/`
+   folder exists there, it is not the directory serving the live site. If the
+   FTP account changes, verify the login directory before deploying.
 3. In GitHub, open **Settings > Environments**, create an environment named
    `production`, and add these environment secrets:
-   - `FTP_HOST`: the provider's confirmed FTPS host
+   - `FTP_HOST`: `hawk.hostingseries.net`
    - `FTP_USER`: the FTP account username
    - `FTP_PASSWORD`: the FTP account password
 4. Add these environment variables to `production`:
    - `ENABLE_GITHUB_DEPLOY`: `true` to enable deployment; any other value skips it
-   - `PRODUCTION_URL`: the public site URL, preferably HTTPS when available
+   - `PRODUCTION_URL`: `https://www.a11yian.com/`
 5. Enable GitHub Actions for the repository. Push the workflow to `main` and
    check the Actions run, then verify the site at
-   [www.a11yian.com](http://www.a11yian.com/).
+   [www.a11yian.com](https://www.a11yian.com/). The deploy job compares the
+   public HTML with the uploaded build and fails if they do not match.
 
 Do not commit credentials or paste them into workflow files. Environment
 protection rules, if configured in GitHub, can require approval before a
