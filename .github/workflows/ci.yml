@@ -31,7 +31,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps
-      - run: npm test
+      - name: Run browser tests
+        env:
+          VITE_BUILD_NUMBER: ${{ github.run_number }}
+        run: npm test
       - name: Save Playwright report
         if: failure()
         uses: actions/upload-artifact@v7

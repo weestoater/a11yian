@@ -8,7 +8,9 @@ are available as workflow artifacts for seven days.
 After all checks pass on a push to `main`, the workflow deploys that build to
 production, provided its commit is still the latest on `main` when deployment
 starts. Pull requests and manually triggered runs do not deploy.
-The footer shows the GitHub Actions run number for the deployed build.
+The footer shows the version from `package.json` and the GitHub Actions run
+number for the deployed build. The run number is omitted from local builds
+unless `VITE_BUILD_NUMBER` is set.
 
 ## One-time setup
 

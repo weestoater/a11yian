@@ -1,4 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+const { version }: { version: string } = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+);
 
 test.describe("Accessibility & Navigation", () => {
   test("should have skip link", async ({ page }) => {
@@ -58,6 +63,10 @@ test.describe("Accessibility & Navigation", () => {
 
     const currentYear = new Date().getFullYear();
     await expect(footer).toContainText(currentYear.toString());
+    await expect(footer).toContainText(`Version v${version}`);
+    if (process.env.VITE_BUILD_NUMBER) {
+      await expect(footer).toContainText(`Build ${process.env.VITE_BUILD_NUMBER}`);
+    }
   });
 });
 
