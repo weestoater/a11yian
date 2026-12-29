@@ -4,28 +4,32 @@ import logo from "../assets/dark-logo.png";
 import { ThemeToggle } from "./theme-toggle";
 
 export const Header = () => {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const location = useLocation();
+  const [menuState, setMenuState] = useState({
+    pathname: location.pathname,
+    isOpen: false,
+  });
+  const toggleRef = useRef<HTMLButtonElement>(null);
 
-  // Close the dropdown whenever the route changes.
-  useEffect(() => {
-    setIsMenuOpen(false);
-  }, [location.pathname]);
+  if (menuState.pathname !== location.pathname) {
+    setMenuState({ pathname: location.pathname, isOpen: false });
+  }
+
+  const isMenuOpen = menuState.isOpen;
 
   useEffect(() => {
     if (!isMenuOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setIsMenuOpen(false);
+        setMenuState({ pathname: location.pathname, isOpen: false });
         toggleRef.current?.focus();
       }
     };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isMenuOpen]);
+  }, [isMenuOpen, location.pathname]);
 
   return (
     <header className="site-header">
@@ -42,7 +46,9 @@ export const Header = () => {
           ref={toggleRef}
           aria-expanded={isMenuOpen}
           aria-controls="primary-nav"
-          onClick={() => setIsMenuOpen((open) => !open)}
+          onClick={() =>
+            setMenuState({ pathname: location.pathname, isOpen: !isMenuOpen })
+          }
         >
           <span className="nav-toggle-icon" aria-hidden="true" />
           {isMenuOpen ? "Close" : "Menu"}
@@ -60,6 +66,12 @@ export const Header = () => {
             <li>
               <NavLink to="/guide">Guide</NavLink>
             </li>
+            {/* <li>
+              <NavLink to="/learn">Learn</NavLink>
+            </li>
+            <li>
+              <NavLink to="/tools">Tools</NavLink>  
+            </li> */}
           </ul>
         </nav>
         <ThemeToggle />

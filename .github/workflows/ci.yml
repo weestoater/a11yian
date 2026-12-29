@@ -1,0 +1,118 @@
+name: CI and deployment
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps
+      - run: npm test
+      - name: Save Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: warn
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build production assets
+        env:
+          VITE_BUILD_NUMBER: ${{ github.run_number }}
+        run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [lint, test, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Skip deployment when disabled
+        if: vars.ENABLE_GITHUB_DEPLOY != 'true'
+        run: echo "Deployment skipped; set ENABLE_GITHUB_DEPLOY to true to enable it."
+      - name: Check that this is the latest main commit
+        id: revision
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$latest" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping deployment of an outdated commit."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v8
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        with:
+          name: site
+          path: dist/
+      - name: Install FTPS client
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lftp
+      - name: Deploy build over FTPS
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          LFTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          set -eu
+          : "${FTP_HOST:?Configure FTP_HOST in production environment secrets}"
+          : "${FTP_USER:?Configure FTP_USER in production environment secrets}"
+          : "${LFTP_PASSWORD:?Configure FTP_PASSWORD in production environment secrets}"
+          lftp --env-password --user "$FTP_USER" -e \
+            'set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate yes; set cmd:fail-exit yes; mirror -R dist/ public_html/; quit' \
+            "$FTP_HOST"
