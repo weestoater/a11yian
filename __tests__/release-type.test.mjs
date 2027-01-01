@@ -35,9 +35,12 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-test("ignores historical and non-release commits", () => {
-  commit("docs: update deployment instructions");
+test("defaults new commits to a patch without including historical commits", () => {
   assert.equal(releaseType(), "none");
+  commit("automating version incrementing with CI process");
+  assert.equal(releaseType(), "patch");
+  commit("docs: update deployment instructions");
+  assert.equal(releaseType(), "patch");
 });
 
 test("chooses the highest release type across commits", () => {
@@ -61,8 +64,15 @@ test("starts again after an automated version commit", () => {
   const release = git("rev-parse", "HEAD");
   assert.equal(releaseType(), "pending");
   commit("docs: clarify the guide");
-  assert.equal(releaseType(), "pending");
+  assert.equal(releaseType(), "patch");
   git("tag", `a11yian-deployed-${release}`);
+  assert.equal(releaseType(), "patch");
+});
+
+test("does not create another version when there are no new commits", () => {
+  commit("feat: add a page");
+  commit(`chore(release): v1.3.0 [skip ci]\n\nA11yian-Release-Source: ${"a".repeat(40)}`);
+  git("tag", `a11yian-deployed-${git("rev-parse", "HEAD")}`);
   assert.equal(releaseType(), "none");
   commit("fix: correct a typo");
   assert.equal(releaseType(), "patch");

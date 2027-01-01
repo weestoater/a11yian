@@ -19,13 +19,14 @@ const lastRelease = execFileSync(
   { encoding: "utf8" },
 ).trim();
 
-const messages = execFileSync(
+const log = execFileSync(
   "git",
   ["log", "--format=%B%x00", `${lastRelease || baseline}..HEAD`],
   { encoding: "utf8" },
-).split("\0");
+);
+const messages = log.split("\0");
 
-let release = "none";
+let release = log.length > 0 ? "patch" : "none";
 for (const message of messages) {
   const [subject, ...body] = message.trim().split("\n");
   const match = /^([a-z]+)(?:\([^)]+\))?(!)?: .+/i.exec(subject);
@@ -37,8 +38,6 @@ for (const message of messages) {
   }
   if (match[1].toLowerCase() === "feat") {
     release = "minor";
-  } else if (release === "none" && /^(fix|perf)$/i.test(match[1])) {
-    release = "patch";
   }
 }
 

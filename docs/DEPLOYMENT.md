@@ -15,7 +15,8 @@ local builds unless `VITE_BUILD_NUMBER` is set.
 
 ## Automatic versions
 
-Use conventional commit messages for changes that should be deployed:
+Every push to `main` defaults to a patch increment. Use conventional commit
+messages when a different increment is needed:
 
 - `fix: correct the footer` or `perf: improve loading` increments the patch version.
 - `feat: add a guide` increments the minor version.
@@ -23,10 +24,10 @@ Use conventional commit messages for changes that should be deployed:
   `BREAKING CHANGE: description` footer, increments the major version.
 
 Scopes such as `fix(footer): ...` are supported. The highest applicable
-increment wins when several commits are included. Commits without one of these
-release indicators do not trigger a deployment by themselves. For pull requests,
-ensure the commit messages that reach `main` follow these conventions; in
-particular, the pull request title becomes the commit message when squash merging.
+increment wins when several commits are included. For pull requests, ensure
+the commit messages that reach `main` include a release marker when a minor or
+major increment is needed; in particular, the pull request title becomes the
+commit message when squash merging.
 The first calculation starts after commit `a727732860367197d6b8cf32f17b4de03bcc596d`,
 the existing `1.2.1` baseline.
 
@@ -36,10 +37,10 @@ that push and the creation of deployment tags. If they do not, the job fails.
 A failed deployment can be retried by re-running the original workflow while
 its version commit is still the tip of `main`; the same version is reused.
 Successful deployments are recorded with `a11yian-deployed-<commit>` tags. If a
-newer commit supersedes an unfinished release, the next run deploys the pending
-version even when that newer commit has no release indicator. Avoid rewriting the
-release baseline or automated version commits, or deleting deployment tags:
-these determine which changes have been versioned and deployed.
+newer commit supersedes an unfinished release, the next run versions and deploys
+the newer changes. Avoid rewriting the release baseline or automated version
+commits, or deleting deployment tags: these determine which changes have been
+versioned and deployed.
 
 ## One-time setup
 
