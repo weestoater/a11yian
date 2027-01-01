@@ -51,6 +51,12 @@ npx playwright test --project=firefox
 npx playwright test --project=webkit
 ```
 
+On macOS, the Firefox test browser uses an isolated application-data directory
+under `node_modules/.cache/playwright-firefox-home`. This avoids a
+[macOS privacy restriction](https://github.com/microsoft/playwright/issues/42768)
+affecting the bundled Firefox without changing your regular Firefox data or
+system permissions.
+
 ## Test Organization
 
 Tests are organized in the `e2e/` directory:

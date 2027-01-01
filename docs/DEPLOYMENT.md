@@ -5,12 +5,41 @@ Chromium, Firefox, and WebKit on pull requests and pushes to `main`. It can
 also run the checks manually from the Actions tab. Failed browser-test reports
 are available as workflow artifacts for seven days.
 
-After all checks pass on a push to `main`, the workflow deploys that build to
-production, provided its commit is still the latest on `main` when deployment
-starts. Pull requests and manually triggered runs do not deploy.
-The footer shows the version from `package.json` and the GitHub Actions run
-number for the deployed build. The run number is omitted from local builds
-unless `VITE_BUILD_NUMBER` is set.
+After all checks pass on a push to `main`, the workflow determines the release
+type from commit messages since the last automated version commit. It builds
+with the new version, commits both package files, and deploys the build if its
+commit is still the latest on `main`. Pull requests and manually triggered runs
+do not deploy. The footer shows the version from `package.json` and the GitHub
+Actions run number for the deployed build. The run number is omitted from
+local builds unless `VITE_BUILD_NUMBER` is set.
+
+## Automatic versions
+
+Use conventional commit messages for changes that should be deployed:
+
+- `fix: correct the footer` or `perf: improve loading` increments the patch version.
+- `feat: add a guide` increments the minor version.
+- `feat!: change an interface`, or a conventional commit with a
+  `BREAKING CHANGE: description` footer, increments the major version.
+
+Scopes such as `fix(footer): ...` are supported. The highest applicable
+increment wins when several commits are included. Commits without one of these
+release indicators do not trigger a deployment by themselves. For pull requests,
+ensure the commit messages that reach `main` follow these conventions; in
+particular, the pull request title becomes the commit message when squash merging.
+The first calculation starts after commit `a727732860367197d6b8cf32f17b4de03bcc596d`,
+the existing `1.2.1` baseline.
+
+The workflow pushes its version commit directly to `main` using `GITHUB_TOKEN`;
+repository Actions permissions and any branch protection or rulesets must allow
+that push and the creation of deployment tags. If they do not, the job fails.
+A failed deployment can be retried by re-running the original workflow while
+its version commit is still the tip of `main`; the same version is reused.
+Successful deployments are recorded with `a11yian-deployed-<commit>` tags. If a
+newer commit supersedes an unfinished release, the next run deploys the pending
+version even when that newer commit has no release indicator. Avoid rewriting the
+release baseline or automated version commits, or deleting deployment tags:
+these determine which changes have been versioned and deployed.
 
 ## One-time setup
 

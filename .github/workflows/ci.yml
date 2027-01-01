@@ -20,6 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: node --test __tests__/release-type.test.mjs
 
   test:
     runs-on: ubuntu-latest
@@ -67,7 +68,7 @@ jobs:
           if-no-files-found: error
 
   deploy:
-    name: Deploy production
+    name: Version and deploy production
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [lint, test, build]
     runs-on: ubuntu-latest
@@ -77,26 +78,89 @@ jobs:
     concurrency:
       group: production-deploy
       cancel-in-progress: false
+    permissions:
+      contents: write
     steps:
       - name: Skip deployment when disabled
         if: vars.ENABLE_GITHUB_DEPLOY != 'true'
         run: echo "Deployment skipped; set ENABLE_GITHUB_DEPLOY to true to enable it."
-      - name: Check that this is the latest main commit
+      - uses: actions/checkout@v7
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true'
+        with:
+          fetch-depth: 0
+      - name: Check the release revision
         id: revision
         if: vars.ENABLE_GITHUB_DEPLOY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          git fetch origin main --tags
           latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
           if [ "$latest" = "$GITHUB_SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "mode=new" >> "$GITHUB_OUTPUT"
+          elif git show -s --format=%B "$latest" | grep -Fxq "A11yian-Release-Source: $GITHUB_SHA"; then
+            git checkout --detach "$latest"
+            echo "mode=retry" >> "$GITHUB_OUTPUT"
           else
             echo "Skipping deployment of an outdated commit."
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Determine release type
+        id: release
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.mode != 'skip'
+        run: |
+          set -eu
+          if [ "${{ steps.revision.outputs.mode }}" = "retry" ]; then
+            echo "type=retry" >> "$GITHUB_OUTPUT"
+          else
+            type="$(node .github/scripts/release-type.mjs a727732860367197d6b8cf32f17b4de03bcc596d)"
+            echo "type=$type" >> "$GITHUB_OUTPUT"
+            echo "Release type: $type"
+          fi
+      - uses: actions/setup-node@v7
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.release.outputs.type != 'none' && steps.release.outputs.type != ''
+        with:
+          node-version: 24
+          cache: npm
+      - name: Update package version
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && (steps.release.outputs.type == 'major' || steps.release.outputs.type == 'minor' || steps.release.outputs.type == 'patch')
+        env:
+          RELEASE_TYPE: ${{ steps.release.outputs.type }}
+        run: npm version "$RELEASE_TYPE" --no-git-tag-version
+      - name: Build the release
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.release.outputs.type != 'none' && steps.release.outputs.type != ''
+        env:
+          VITE_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          npm ci
+          npm run build
+      - name: Commit and push the release version
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && (steps.release.outputs.type == 'major' || steps.release.outputs.type == 'minor' || steps.release.outputs.type == 'patch')
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          version="$(node -p "require('./package.json').version")"
+          git add package.json package-lock.json
+          git commit -m "chore(release): v$version [skip ci]" -m "A11yian-Release-Source: $GITHUB_SHA"
+          git push origin HEAD:main
+      - name: Check that the release is still current
+        id: current
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.release.outputs.type != 'none' && steps.release.outputs.type != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$latest" = "$(git rev-parse HEAD)" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping deployment of an outdated release."
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Validate production URL
-        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.current.outputs.current == 'true'
         env:
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
         run: |
@@ -104,18 +168,13 @@ jobs:
             https://*) ;;
             *) echo "Set PRODUCTION_URL to the public HTTPS site URL." >&2; exit 1 ;;
           esac
-      - uses: actions/download-artifact@v8
-        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
-        with:
-          name: site
-          path: dist/
       - name: Install FTPS client
-        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.current.outputs.current == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y lftp
       - name: Deploy build over FTPS
-        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.current.outputs.current == 'true'
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USER: ${{ secrets.FTP_USER }}
@@ -129,7 +188,7 @@ jobs:
             'set ftp:ssl-force true; set ftp:ssl-protect-data true; set ssl:verify-certificate yes; set cmd:fail-exit yes; mirror -R dist/ ./; quit' \
             "$FTP_HOST"
       - name: Verify the public site
-        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.revision.outputs.current == 'true'
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.current.outputs.current == 'true'
         env:
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL }}
         run: |
@@ -146,3 +205,10 @@ jobs:
           done
           echo "The public site did not serve the deployed index." >&2
           exit 1
+      - name: Record the successful deployment
+        if: vars.ENABLE_GITHUB_DEPLOY == 'true' && steps.current.outputs.current == 'true'
+        run: |
+          set -eu
+          release="$(node .github/scripts/release-type.mjs a727732860367197d6b8cf32f17b4de03bcc596d --last-release)"
+          : "${release:?No automated release commit found}"
+          git push origin "HEAD:refs/tags/a11yian-deployed-$release"
